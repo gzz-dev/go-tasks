@@ -3,9 +3,9 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"go-tasks/utils"
 	"os"
 	"path/filepath"
-	"strconv"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -22,9 +22,9 @@ type Task struct {
 }
 
 type TaskManager struct {
-	Tasks    []Task `json:"tasks"`
-	NextId   int64  `json:"next_id"`
-	FilePath string `json:"-"`
+	Tasks    map[int64]Task `json:"tasks"`
+	NextId   int64          `json:"next_id"`
+	FilePath string         `json:"-"`
 }
 
 var (
@@ -102,11 +102,17 @@ func getTaskFilePath() string {
 	return viper.GetString("file")
 }
 
+func taskExists(id int64) bool {
+	_, exists := taskManager.Tasks[id]
+
+	return exists
+}
+
 func loadTasks(cmd *cobra.Command, args []string) {
 	file := getTaskFilePath()
 
 	taskManager = &TaskManager{
-		Tasks:    make([]Task, 0),
+		Tasks:    make(map[int64]Task),
 		NextId:   1,
 		FilePath: file,
 	}
@@ -141,48 +147,49 @@ func addTask(cmd *cobra.Command, args []string) {
 		CreatedAt: time.Now(),
 	}
 
-	taskManager.Tasks = append(taskManager.Tasks, task)
+	taskManager.Tasks[task.Id] = task
 	taskManager.NextId++
 
 	fmt.Printf("Added task #%d: %s - %s\n", task.Id, task.Title, task.Content)
 }
 
 func removeTask(cmd *cobra.Command, args []string) {
-	id, err := strconv.Atoi(args[0])
+	id, err := utils.ParseInt64(args[0])
 	if err != nil {
 		fmt.Printf("Could not remove task: %s\n", err)
 		return
 	}
 
-	for i, t := range taskManager.Tasks {
-		if t.Id == int64(id) {
-			taskManager.Tasks = append(taskManager.Tasks[:i], taskManager.Tasks[i+1:]...)
-			fmt.Println("Removed task: ", t.Id)
-			return
-		}
+	if !taskExists(id) {
+		fmt.Printf("Could not remove task with id %d: task not found", id)
+		return
 	}
 
-	fmt.Println("Could not remove task with id ", id, ": task not found")
+	delete(taskManager.Tasks, int64(id))
+
+	fmt.Printf("Task with id %d is now removed\n", id)
 }
 
 func completeTask(cmd *cobra.Command, args []string) {
-	id, err := strconv.Atoi(args[0])
+	id, err := utils.ParseInt64(args[0])
 	if err != nil {
 		fmt.Printf("Could not complete task: %s\n", err)
 		return
 	}
 
-	for i, _ := range taskManager.Tasks {
-		if taskManager.Tasks[i].Id == int64(id) {
-			taskManager.Tasks[i].Done = true
-			taskManager.Tasks[i].DoneAt = time.Now()
-
-			fmt.Println("Completed task with id", id)
-			return
-		}
+	if !taskExists(id) {
+		fmt.Printf("Could not complete task with id %d: task not found", id)
+		return
 	}
 
-	fmt.Println("Could not complete task with id", id, ": task not found")
+	if entry, ok := taskManager.Tasks[id]; ok {
+		entry.Done = true
+		entry.DoneAt = time.Now()
+
+		taskManager.Tasks[id] = entry
+	}
+
+	fmt.Printf("Task with id %d is now completed\n", id)
 }
 
 func listTasks(cmd *cobra.Command, args []string) {
